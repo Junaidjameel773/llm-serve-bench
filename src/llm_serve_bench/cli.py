@@ -8,6 +8,7 @@ import httpx
 
 from llm_serve_bench.client import StreamError, stream_chat
 from llm_serve_bench.runner import run_load
+from llm_serve_bench.stats import Summary, summarize
 
 
 def positive_int(text: str) -> int:
@@ -38,6 +39,24 @@ def probe(args: argparse.Namespace) -> int:
     return 0
 
 
+def print_summary(summary: Summary) -> None:
+    print(f"Requests       {summary.requests}")
+    print(f"Succeeded      {summary.succeeded}")
+    print(f"Failed         {summary.requests - summary.succeeded} ({summary.error_rate:.1%})")
+    print(f"Duration       {summary.duration_s:.2f} s")
+    print(f"Request rate   {summary.requests_per_s:.2f} requests/s")
+    print(f"Output speed   {summary.output_tokens_per_s:.1f} tokens/s")
+    print()
+    print(f"{'Latency (ms)':<15}{'p50':>10}{'p95':>10}{'p99':>10}")
+    for label, p in [
+        ("TTFT", summary.ttft_s),
+        ("Inter-token", summary.inter_token_s),
+        ("Total time", summary.total_s),
+    ]:
+        cells = [f"{v * 1000:.1f}" for v in (p.p50, p.p95, p.p99)] if p else ["n/a"] * 3
+        print(f"{label:<15}" + "".join(f"{cell:>10}" for cell in cells))
+
+
 def run(args: argparse.Namespace) -> int:
     result = asyncio.run(
         run_load(
@@ -51,10 +70,7 @@ def run(args: argparse.Namespace) -> int:
             headers=auth_headers(),
         )
     )
-    print(f"Requests       {len(result.outcomes)}")
-    print(f"Succeeded      {len(result.successes)}")
-    print(f"Failed         {len(result.errors)}")
-    print(f"Duration       {result.duration_s:.2f} s")
+    print_summary(summarize(result))
     for error, count in Counter(result.errors).most_common():
         print(f"{count} x {error.type}: {error.message}", file=sys.stderr)
     return 0 if result.successes else 1
