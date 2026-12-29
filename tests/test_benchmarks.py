@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 
 from llm_serve_bench.compare import load_runs, markdown_table
+from llm_serve_bench.results import load_results
+from llm_serve_bench.sweep import Sweep, load_sweep
 
 BENCHMARKS = Path(__file__).parent.parent / "docs" / "benchmarks"
 DIRECTORIES = sorted(path.parent for path in BENCHMARKS.glob("*/README.md"))
@@ -21,3 +23,23 @@ def test_table_matches_the_raw_results(directory):
     names, runs = load_runs(paths)
     assert markdown_table(names, runs) == table.rstrip("\n")
     assert all(run.keys() == runs[0].keys() for run in runs)
+
+
+@pytest.mark.parametrize("directory", DIRECTORIES, ids=lambda path: path.name)
+def test_runs_followed_the_published_sweep(directory):
+    sweep = load_sweep(directory / "sweep.toml", defaults=Sweep([], [], [], requests=0))
+    seeds = {}
+    for path in directory.glob("*.json"):
+        results = load_results(path)
+        settings = [run.settings for run in results.runs]
+        assert [
+            (s["prompt_tokens"], s["output_tokens"], s["concurrency"]) for s in settings
+        ] == sweep.combinations()
+        assert {(s["requests"], s["warmup_requests"]) for s in settings} == {
+            (sweep.requests, sweep.warmup_requests)
+        }
+        assert all(len(run.result.outcomes) == sweep.requests for run in results.runs)
+        # Within a round, everything that is compared must have received the same prompts.
+        round_name = path.stem.rpartition("-")[2]
+        assert seeds.setdefault(round_name, settings[0]["seed"]) == settings[0]["seed"]
+    assert len(set(seeds.values())) == len(seeds) >= 2
