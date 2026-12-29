@@ -20,12 +20,20 @@ class RequestResult:
     inter_chunk_s: list[float]
 
     @property
-    def decode_tokens_per_s(self) -> float | None:
-        """Generation speed after the first token, or None if it cannot be measured."""
+    def inter_token_s(self) -> float | None:
+        """Mean time per token after the first, or None if it cannot be measured.
+
+        Uses the token count, so chunks holding several tokens do not distort it.
+        """
         decode_s = sum(self.inter_chunk_s)
         if self.output_tokens < 2 or decode_s <= 0:
             return None
-        return (self.output_tokens - 1) / decode_s
+        return decode_s / (self.output_tokens - 1)
+
+    @property
+    def decode_tokens_per_s(self) -> float | None:
+        """Generation speed after the first token, or None if it cannot be measured."""
+        return 1 / self.inter_token_s if self.inter_token_s else None
 
 
 async def stream_chat(
