@@ -34,13 +34,13 @@ Qwen2.5 models from 0.5B to 3B. No results have been published yet.
 | Latency statistics | p50/p95/p99 for TTFT and inter-token latency, throughput, error rate | Available |
 | Saved runs | JSON result files with run metadata | Available |
 | Sweeps | Grid over concurrency, prompt length and output length | Available |
-| Cost estimate | Cost per 1M output tokens from the GPU hourly price | Planned |
+| Cost estimate | Cost per 1M output tokens from the GPU hourly price | Available |
 | Run comparison | Tables and charts across runs, e.g. 4-bit vs 8-bit vs fp16 | Planned |
 
 ## Architecture
 
-This is the target design. Everything except the GPU hourly price, compare, and the
-tables and charts exists today.
+This is the target design. Everything except compare and its tables and charts
+exists today.
 
 ```mermaid
 flowchart LR
@@ -50,7 +50,7 @@ flowchart LR
     Client -->|tests and CI| Fake[Fake streaming server]
     Client --> Metrics[Metrics and percentiles]
     Metrics --> Results[(JSON results)]
-    Price[GPU hourly price] --> Compare
+    Price[GPU hourly price] --> Metrics
     Results --> Compare[Compare]
     Compare --> Report[Tables and charts]
 ```
@@ -82,6 +82,7 @@ Settings come from environment variables. To use a file, run `cp .env.example .e
 | `LSB_BASE_URL` | `--base-url` | `http://localhost:8000/v1` | Server base URL, including `/v1` |
 | `LSB_MODEL` | `--model` | none, required | Model name as the server knows it |
 | `LSB_API_KEY` | none | empty | Bearer token, if the server requires one |
+| `LSB_GPU_HOURLY_PRICE` | `--gpu-hourly-price` (`run` only) | none | Price of one GPU hour in any currency, for the cost estimate |
 
 ## Usage
 
@@ -183,6 +184,10 @@ How the numbers are defined:
   minus one. Chunks that hold several tokens therefore do not distort it.
 - **Request rate and output speed**: successful requests, and their output tokens, divided by the wall-clock
   duration of the whole run.
+- **Cost per 1M output tokens**: GPU price per hour, divided by the output tokens the measured output speed
+  gives in one hour, times one million. It assumes the GPU is busy at that speed the whole time, so real costs
+  are higher when it is idle. Only output tokens are counted, not prompt tokens. It is left out when no price
+  is set or no output was measured.
 - **p50, p95, p99**: percentiles over successful requests, interpolated between the closest values. With few
   requests, p95 and p99 are close to the slowest one.
 

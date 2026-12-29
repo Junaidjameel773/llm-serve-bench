@@ -28,6 +28,14 @@ class Summary:
     ttft_s: Percentiles | None
     inter_token_s: Percentiles | None
     total_s: Percentiles | None
+    # In the currency of the price. None without a price or without any output.
+    cost_per_1m_output_tokens: float | None = None
+
+
+def cost_per_1m_tokens(gpu_hourly_price: float | None, tokens_per_s: float) -> float | None:
+    if gpu_hourly_price is None or tokens_per_s <= 0:
+        return None
+    return gpu_hourly_price / (tokens_per_s * 3600) * 1_000_000
 
 
 def percentile(values: list[float], q: float) -> float:
@@ -46,12 +54,14 @@ def percentiles(values: Iterable[float | None]) -> Percentiles | None:
     return Percentiles(*(percentile(known, q) for q in (50, 95, 99)))
 
 
-def summarize(load: LoadResult) -> Summary:
+def summarize(load: LoadResult, gpu_hourly_price: float | None = None) -> Summary:
     ok = load.successes
     requests = len(load.outcomes)
 
     def per_second(count: int) -> float:
         return count / load.duration_s if load.duration_s > 0 else 0.0
+
+    output_tokens_per_s = per_second(sum(r.output_tokens for r in ok))
 
     return Summary(
         requests=requests,
@@ -60,8 +70,9 @@ def summarize(load: LoadResult) -> Summary:
         error_rate=len(load.errors) / requests if requests else 0.0,
         errors=dict(Counter(e.type for e in load.errors)),
         requests_per_s=per_second(len(ok)),
-        output_tokens_per_s=per_second(sum(r.output_tokens for r in ok)),
+        output_tokens_per_s=output_tokens_per_s,
         ttft_s=percentiles(r.ttft_s for r in ok),
         inter_token_s=percentiles(r.inter_token_s for r in ok),
         total_s=percentiles(r.total_s for r in ok),
+        cost_per_1m_output_tokens=cost_per_1m_tokens(gpu_hourly_price, output_tokens_per_s),
     )

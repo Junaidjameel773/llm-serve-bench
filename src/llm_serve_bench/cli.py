@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import math
 import os
 import random
 import sys
@@ -22,6 +23,13 @@ def positive_int(text: str) -> int:
     value = int(text)
     if value < 1:
         raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
+def price(text: str) -> float:
+    value = float(text)
+    if not 0 <= value < math.inf:
+        raise argparse.ArgumentTypeError(f"must be a number of at least 0, got {text}")
     return value
 
 
@@ -53,6 +61,8 @@ def print_summary(summary: Summary) -> None:
     print(f"Duration       {summary.duration_s:.2f} s")
     print(f"Request rate   {summary.requests_per_s:.2f} requests/s")
     print(f"Output speed   {summary.output_tokens_per_s:.1f} tokens/s")
+    if summary.cost_per_1m_output_tokens is not None:
+        print(f"Cost           {summary.cost_per_1m_output_tokens:.4f} per 1M output tokens")
     print()
     print(f"{'Latency (ms)':<15}{'p50':>10}{'p95':>10}{'p99':>10}")
     for label, p in [
@@ -125,6 +135,7 @@ def run(args: argparse.Namespace) -> int:
             # The same seed would repeat the start of the previous combination's prompts.
             "seed": first_seed + i,
             "timeout_s": args.timeout,
+            "gpu_hourly_price": args.gpu_hourly_price,
         }
         result = measure(args, settings)
         print_result(result, settings)
@@ -168,7 +179,7 @@ def measure(args: argparse.Namespace, settings: dict) -> LoadResult:
 
 
 def print_result(result: LoadResult, settings: dict) -> None:
-    print_summary(summarize(result))
+    print_summary(summarize(result, settings["gpu_hourly_price"]))
     counted = [r.prompt_tokens for r in result.successes if r.prompt_tokens is not None]
     reported = f"{min(counted)} to {max(counted)}" if counted else "not reported"
     short = sum(r.output_tokens < settings["output_tokens"] for r in result.successes)
@@ -213,6 +224,14 @@ def main(argv: list[str] | None = None) -> int:
         help="ask the server to generate the full output length, if it supports this",
     )
     p.add_argument("--seed", type=int, help="reuse the prompts of an earlier run")
+    p.add_argument(
+        "--gpu-hourly-price",
+        type=price,
+        # The variable is empty in a copy of .env.example.
+        default=os.environ.get("LSB_GPU_HOURLY_PRICE") or None,
+        metavar="PRICE",
+        help="estimate the cost per 1M output tokens from this price",
+    )
     p.add_argument("--sweep", type=Path, metavar="FILE", help="run a grid from a TOML file")
     p.add_argument("--output", type=Path, metavar="PATH", help="save the run to a JSON file")
     p.add_argument("--force", action="store_true", help="replace an existing output file")
