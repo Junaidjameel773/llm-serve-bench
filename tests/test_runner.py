@@ -8,9 +8,8 @@ from llm_serve_bench.runner import run_load
 
 
 def load(server, concurrency, requests, **kwargs):
-    return asyncio.run(
-        run_load(server.url, "fake", "hi", concurrency=concurrency, requests=requests, **kwargs)
-    )
+    prompts = ["hi"] * requests
+    return asyncio.run(run_load(server.url, "fake", prompts, concurrency=concurrency, **kwargs))
 
 
 def test_concurrency_is_reached_and_never_exceeded(fake_llm):
