@@ -12,8 +12,9 @@ from pathlib import Path
 import httpx
 
 from llm_serve_bench.client import StreamError, stream_chat
+from llm_serve_bench.compare import compare_files
 from llm_serve_bench.prompts import make_prompts
-from llm_serve_bench.results import Results, Run, save_results
+from llm_serve_bench.results import Results, ResultsError, Run, save_results
 from llm_serve_bench.runner import LoadResult, run_load
 from llm_serve_bench.stats import Summary, summarize
 from llm_serve_bench.sweep import Sweep, SweepError, load_sweep
@@ -191,6 +192,15 @@ def print_result(result: LoadResult, settings: dict) -> None:
         print(f"{count} x {error.type}: {error.message}", file=sys.stderr)
 
 
+def compare(args: argparse.Namespace) -> int:
+    try:
+        print(compare_files([args.base, *args.others]))
+    except (OSError, ResultsError) as exc:
+        print(f"cannot compare: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="llm-serve-bench")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -239,8 +249,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--note", help="free text to save, such as hardware and server version")
     p.set_defaults(func=run)
 
+    p = commands.add_parser("compare", help="compare saved runs in a Markdown table")
+    p.add_argument("base", type=Path, metavar="BASE", help="results file to compare against")
+    p.add_argument("others", type=Path, nargs="+", metavar="FILE", help="other results files")
+    p.set_defaults(func=compare)
+
     args = parser.parse_args(argv)
-    if not args.model:
+    if args.command != "compare" and not args.model:
         parser.error("set --model or LSB_MODEL")
     try:
         return args.func(args)

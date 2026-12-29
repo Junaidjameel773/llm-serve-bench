@@ -19,8 +19,8 @@ OpenAI chat completions API. It is being built to sweep concurrency and prompt/o
 compare runs such as 4-bit, 8-bit and fp16 versions of the same model.
 
 Today it can time a single streaming request, run a load test at a fixed concurrency with chosen
-prompt and output lengths, and sweep a grid of these settings. Everything marked Planned below is tracked in the
-[issues](https://github.com/Junaidjameel773/llm-serve-bench/issues). Development and CI need no GPU: tests
+prompt and output lengths, sweep a grid of these settings, and compare saved runs. Everything marked
+Planned below is tracked in the [issues](https://github.com/Junaidjameel773/llm-serve-bench/issues). Development and CI need no GPU: tests
 run against a fake streaming server. Published results will come from an RTX 3060 Ti (8 GB) running
 Qwen2.5 models from 0.5B to 3B. No results have been published yet.
 
@@ -35,12 +35,12 @@ Qwen2.5 models from 0.5B to 3B. No results have been published yet.
 | Saved runs | JSON result files with run metadata | Available |
 | Sweeps | Grid over concurrency, prompt length and output length | Available |
 | Cost estimate | Cost per 1M output tokens from the GPU hourly price | Available |
-| Run comparison | Tables and charts across runs, e.g. 4-bit vs 8-bit vs fp16 | Planned |
+| Run comparison | Markdown table across runs, e.g. 4-bit vs 8-bit vs fp16 | Available |
+| Charts | Throughput and TTFT against concurrency, one line per run | Planned |
 
 ## Architecture
 
-This is the target design. Everything except compare and its tables and charts
-exists today.
+This is the target design. Everything except the charts exists today.
 
 ```mermaid
 flowchart LR
@@ -91,7 +91,7 @@ Settings come from environment variables. To use a file, run `cp .env.example .e
 | `llm-serve-bench probe` | Time one streaming request | Available |
 | `llm-serve-bench run` | Run a load test at a fixed concurrency and print latency, throughput and error rate | Available |
 | `llm-serve-bench run --sweep` | Run a grid of settings from a file | Available |
-| `llm-serve-bench compare` | Compare saved runs | Planned |
+| `llm-serve-bench compare` | Compare saved runs in a Markdown table | Available |
 
 `probe` options, in addition to those listed under Configuration:
 
@@ -172,6 +172,21 @@ statistics can be recomputed. Times are in seconds.
 The API key is never written, and it is removed from error messages. User names, passwords and query
 strings are removed from the base URL. The note is saved as given. Prompts are not saved, but
 the seed that produces them is.
+
+### Comparing runs
+
+```bash
+uv run llm-serve-bench compare results/fp16.json results/8bit.json results/4bit.json
+```
+
+`compare` prints a Markdown table that can be pasted into a README or an issue. It has one row per file for
+each combination of prompt length, output length and concurrency, as requested in the run. The columns are
+TTFT and inter-token latency (p50 and p95), output speed, error rate and cost.
+
+- Runs are named by their `--label`, or by the file name without one.
+- Changes in percent are against the first file. The error rate is shown without a change.
+- `missing` means the file has no run with that combination, and `n/a` that the value was not measured.
+- The exit status is 2 if a file cannot be read.
 
 ### Metrics
 
