@@ -69,7 +69,10 @@ def save_results(path: Path, results: Results, api_key: str | None = None) -> No
             for run in results.runs
         ],
     }
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    # Replace the file in one step, so stopping a sweep mid-write cannot damage finished work.
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
 
 
 def load_results(path: Path) -> Results:

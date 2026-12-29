@@ -13,8 +13,9 @@ import httpx
 from llm_serve_bench.client import StreamError, stream_chat
 from llm_serve_bench.prompts import make_prompts
 from llm_serve_bench.results import Results, Run, save_results
-from llm_serve_bench.runner import run_load
+from llm_serve_bench.runner import LoadResult, run_load
 from llm_serve_bench.stats import Summary, summarize
+from llm_serve_bench.sweep import Sweep, SweepError, load_sweep
 
 
 def positive_int(text: str) -> int:
@@ -81,57 +82,102 @@ def run(args: argparse.Namespace) -> int:
         print("--label and --note need --output", file=sys.stderr)
         return 2
 
-    created_at = datetime.now(UTC).isoformat(timespec="seconds")
-    # A new seed each time, so that a server's prefix cache cannot help a repeated run.
-    seed = random.randrange(2**32) if args.seed is None else args.seed
-    result = asyncio.run(
-        run_load(
-            args.base_url,
-            args.model,
-            make_prompts(args.requests, args.prompt_tokens, seed),
-            concurrency=args.concurrency,
-            max_tokens=args.output_tokens,
-            ignore_eos=args.ignore_eos,
-            timeout_s=args.timeout,
-            headers=auth_headers(),
-        )
+    # Without a file, the flags describe a sweep with a single combination.
+    sweep = Sweep(
+        [args.prompt_tokens], [args.output_tokens], [args.concurrency], requests=args.requests
     )
+    if args.sweep:
+        if not args.output:
+            print("--sweep needs --output", file=sys.stderr)
+            return 2
+        try:
+            sweep = load_sweep(args.sweep, defaults=sweep)
+        except (OSError, SweepError) as exc:
+            print(f"cannot use the sweep file: {exc}", file=sys.stderr)
+            return 2
+
+    results = Results(
+        created_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        tool_version=version("llm-serve-bench"),
+        base_url=args.base_url,
+        model=args.model,
+        label=args.label,
+        note=args.note,
+        runs=[],
+    )
+    # A new seed each time, so that a server's prefix cache cannot help a repeated run.
+    first_seed = random.randrange(2**32) if args.seed is None else args.seed
+    combinations = sweep.combinations()
+    for i, (prompt_tokens, output_tokens, concurrency) in enumerate(combinations):
+        if args.sweep:
+            print(
+                f"\n[{i + 1}/{len(combinations)}] prompt {prompt_tokens}, "
+                f"output {output_tokens}, concurrency {concurrency}",
+                flush=True,
+            )
+        settings = {
+            "concurrency": concurrency,
+            "requests": sweep.requests,
+            "warmup_requests": sweep.warmup_requests,
+            "prompt_tokens": prompt_tokens,
+            "output_tokens": output_tokens,
+            "ignore_eos": args.ignore_eos,
+            # The same seed would repeat the start of the previous combination's prompts.
+            "seed": first_seed + i,
+            "timeout_s": args.timeout,
+        }
+        result = measure(args, settings)
+        print_result(result, settings)
+        results.runs.append(Run(settings, result))
+        if args.output:
+            # After every combination, so that an interrupted sweep keeps its finished work.
+            try:
+                save_results(args.output, results, api_key=os.environ.get("LSB_API_KEY"))
+            except OSError as exc:
+                print(f"cannot save the results: {exc}", file=sys.stderr)
+                return 1
+    if args.output:
+        print(f"\nSaved to {args.output}")
+    return 0 if all(run.result.successes for run in results.runs) else 1
+
+
+def measure(args: argparse.Namespace, settings: dict) -> LoadResult:
+    """Send the warm-up requests, then the measured ones."""
+    warmup = settings["warmup_requests"]
+    prompts = make_prompts(
+        warmup + settings["requests"], settings["prompt_tokens"], settings["seed"]
+    )
+
+    def send(batch: list[str]) -> LoadResult:
+        return asyncio.run(
+            run_load(
+                args.base_url,
+                args.model,
+                batch,
+                concurrency=settings["concurrency"],
+                max_tokens=settings["output_tokens"],
+                ignore_eos=settings["ignore_eos"],
+                timeout_s=settings["timeout_s"],
+                headers=auth_headers(),
+            )
+        )
+
+    if warmup:
+        send(prompts[:warmup])
+    return send(prompts[warmup:])
+
+
+def print_result(result: LoadResult, settings: dict) -> None:
     print_summary(summarize(result))
     counted = [r.prompt_tokens for r in result.successes if r.prompt_tokens is not None]
     reported = f"{min(counted)} to {max(counted)}" if counted else "not reported"
-    short = sum(r.output_tokens < args.output_tokens for r in result.successes)
+    short = sum(r.output_tokens < settings["output_tokens"] for r in result.successes)
     print()
-    print(f"Prompt tokens  {reported} (target {args.prompt_tokens})")
-    print(f"Short outputs  {short} (target {args.output_tokens} tokens)")
-    print(f"Seed           {seed}")
+    print(f"Prompt tokens  {reported} (target {settings['prompt_tokens']})")
+    print(f"Short outputs  {short} (target {settings['output_tokens']} tokens)")
+    print(f"Seed           {settings['seed']}")
     for error, count in Counter(result.errors).most_common():
         print(f"{count} x {error.type}: {error.message}", file=sys.stderr)
-    if args.output:
-        settings = {
-            "concurrency": args.concurrency,
-            "requests": args.requests,
-            "prompt_tokens": args.prompt_tokens,
-            "output_tokens": args.output_tokens,
-            "ignore_eos": args.ignore_eos,
-            "seed": seed,
-            "timeout_s": args.timeout,
-        }
-        results = Results(
-            created_at=created_at,
-            tool_version=version("llm-serve-bench"),
-            base_url=args.base_url,
-            model=args.model,
-            label=args.label,
-            note=args.note,
-            runs=[Run(settings, result)],
-        )
-        try:
-            save_results(args.output, results, api_key=os.environ.get("LSB_API_KEY"))
-        except OSError as exc:
-            print(f"cannot save the results: {exc}", file=sys.stderr)
-            return 1
-        print(f"\nSaved to {args.output}")
-    return 0 if result.successes else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -167,6 +213,7 @@ def main(argv: list[str] | None = None) -> int:
         help="ask the server to generate the full output length, if it supports this",
     )
     p.add_argument("--seed", type=int, help="reuse the prompts of an earlier run")
+    p.add_argument("--sweep", type=Path, metavar="FILE", help="run a grid from a TOML file")
     p.add_argument("--output", type=Path, metavar="PATH", help="save the run to a JSON file")
     p.add_argument("--force", action="store_true", help="replace an existing output file")
     p.add_argument("--label", help="short name for the run, such as fp16")

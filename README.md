@@ -18,8 +18,8 @@ a million tokens cost? llm-serve-bench aims to answer these questions for any se
 OpenAI chat completions API. It is being built to sweep concurrency and prompt/output lengths, then
 compare runs such as 4-bit, 8-bit and fp16 versions of the same model.
 
-Today it can time a single streaming request and run a load test at a fixed concurrency with chosen
-prompt and output lengths. Everything marked Planned below is tracked in the
+Today it can time a single streaming request, run a load test at a fixed concurrency with chosen
+prompt and output lengths, and sweep a grid of these settings. Everything marked Planned below is tracked in the
 [issues](https://github.com/Junaidjameel773/llm-serve-bench/issues). Development and CI need no GPU: tests
 run against a fake streaming server. Published results will come from an RTX 3060 Ti (8 GB) running
 Qwen2.5 models from 0.5B to 3B. No results have been published yet.
@@ -33,14 +33,14 @@ Qwen2.5 models from 0.5B to 3B. No results have been published yet.
 | Controlled lengths | Target prompt and output token counts | Available |
 | Latency statistics | p50/p95/p99 for TTFT and inter-token latency, throughput, error rate | Available |
 | Saved runs | JSON result files with run metadata | Available |
-| Sweeps | Grid over concurrency, prompt length and output length | Planned |
+| Sweeps | Grid over concurrency, prompt length and output length | Available |
 | Cost estimate | Cost per 1M output tokens from the GPU hourly price | Planned |
 | Run comparison | Tables and charts across runs, e.g. 4-bit vs 8-bit vs fp16 | Planned |
 
 ## Architecture
 
-This is the target design. The CLI, the client, the load runner, the metrics, the JSON
-results and the fake server exist today.
+This is the target design. Everything except the GPU hourly price, compare, and the
+tables and charts exists today.
 
 ```mermaid
 flowchart LR
@@ -89,7 +89,7 @@ Settings come from environment variables. To use a file, run `cp .env.example .e
 | --- | --- | --- |
 | `llm-serve-bench probe` | Time one streaming request | Available |
 | `llm-serve-bench run` | Run a load test at a fixed concurrency and print latency, throughput and error rate | Available |
-| `llm-serve-bench run --sweep` | Run a grid of settings from a file | Planned |
+| `llm-serve-bench run --sweep` | Run a grid of settings from a file | Available |
 | `llm-serve-bench compare` | Compare saved runs | Planned |
 
 `probe` options, in addition to those listed under Configuration:
@@ -113,6 +113,7 @@ Settings come from environment variables. To use a file, run `cp .env.example .e
 | `--ignore-eos` | off | Send `ignore_eos: true`, so a server that supports it generates the full output length |
 | `--seed` | random, printed | Reuse the prompts of an earlier run |
 | `--timeout` | `60` | Seconds without data before a request fails |
+| `--sweep` | none | Run a grid of settings from this TOML file. Needs `--output` |
 | `--output` | none | Save the run to this JSON file. Missing directories are created |
 | `--force` | off | Replace the output file if it exists |
 | `--label` | none | Short name saved with the run, such as `fp16` |
@@ -133,6 +134,28 @@ against a running server sends the same prompts again, which its cache may then 
 `run` starts a new request as soon as one finishes (closed loop). Failed requests are counted and
 reported without stopping the run. It exits with status 1 if no request succeeds or the
 results cannot be saved, and with status 2 if the options or the output path are not usable.
+
+### Sweeps
+
+```bash
+uv run llm-serve-bench run --model qwen2.5:0.5b --base-url http://localhost:11434/v1 \
+  --sweep examples/sweep.toml --output results/sweep.json
+```
+
+[`examples/sweep.toml`](examples/sweep.toml) runs six combinations. A sweep file has these fields:
+
+| Field | Description |
+| --- | --- |
+| `prompt_tokens`, `output_tokens`, `concurrency` | Lists of values. Every combination is run |
+| `requests` | Measured requests per combination, at least the highest concurrency |
+| `warmup_requests` | Requests sent before each combination and left out of the results. Default `0` |
+
+A field in the file replaces the flag of the same name, and a missing field uses the flag. Combinations run
+in the order of the lists: concurrency changes fastest, then output length, then prompt length. The seed
+goes up by one for each combination, so prompts are not repeated.
+
+All combinations are saved in one file, which is updated after each one, so an interrupted sweep keeps its
+finished work. The exit status is 1 if any combination had no successful request.
 
 ### Saved runs
 
