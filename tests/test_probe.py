@@ -2,44 +2,47 @@ import asyncio
 
 import httpx
 import pytest
-from conftest import FIRST_DELAY_S, TOKENS
 
 from llm_serve_bench.cli import main
 from llm_serve_bench.client import StreamError, stream_chat
 
 
-def run(base_url, model="ok"):
+def run(base_url, max_tokens=64, timeout=5.0):
     async def go():
-        async with httpx.AsyncClient() as client:
-            return await stream_chat(client, base_url, model, "hi")
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            return await stream_chat(client, base_url, "fake", "hi", max_tokens)
 
     return asyncio.run(go())
 
 
 def test_measures_stream(fake_llm):
-    result = run(fake_llm)
+    result = run(fake_llm.url)
     # The empty role chunk arrives first and must not count as the first token.
-    assert result.ttft_s >= FIRST_DELAY_S
+    assert result.ttft_s >= fake_llm.first_delay_s
     assert result.total_s > result.ttft_s
-    assert result.output_tokens == TOKENS
-    assert len(result.inter_chunk_s) == TOKENS - 1
+    assert result.output_tokens == fake_llm.tokens
+    assert len(result.inter_chunk_s) == fake_llm.tokens - 1
     assert result.decode_tokens_per_s > 0
 
 
 @pytest.mark.parametrize(
-    ("model", "error"),
+    ("failure", "error"),
     [
-        ("http-error", httpx.HTTPStatusError),
+        ("http-500", httpx.HTTPStatusError),
+        ("http-429", httpx.HTTPStatusError),
         ("stream-error", StreamError),
         ("truncated", StreamError),
+        ("stall", httpx.ReadTimeout),
     ],
 )
-def test_failures_raise(fake_llm, model, error):
+def test_failures_raise(fake_llm, failure, error):
+    fake_llm.failures = [failure]
     with pytest.raises(error):
-        run(fake_llm, model)
+        run(fake_llm.url, timeout=0.5)
 
 
 def test_cli_probe(fake_llm, capsys):
-    assert main(["probe", "--base-url", fake_llm, "--model", "ok"]) == 0
+    fake_llm.failures = [None, "http-500"]
+    assert main(["probe", "--base-url", fake_llm.url, "--model", "fake"]) == 0
     assert "TTFT" in capsys.readouterr().out
-    assert main(["probe", "--base-url", fake_llm, "--model", "http-error"]) == 1
+    assert main(["probe", "--base-url", fake_llm.url, "--model", "fake"]) == 1
