@@ -18,7 +18,8 @@ venv/
 # Benchmark output, models, server installs and other data
 data/
 results/
-servers/
+/servers/
+/docs/benchmarks/*/logs/
 
 # Local tooling
 .claude/

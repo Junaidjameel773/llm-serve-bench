@@ -1,0 +1,7 @@
+run,peak_vram_mib,idle_vram_mib,offload
+q4_k_m-run1,1401,13,offloaded 29/29 layers
+q8_0-run1,2031,13,offloaded 29/29 layers
+fp16-run1,3427,13,offloaded 29/29 layers
+q4_k_m-run2,1401,13,offloaded 29/29 layers
+q8_0-run2,2031,13,offloaded 29/29 layers
+fp16-run2,3427,13,offloaded 29/29 layers

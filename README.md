@@ -21,8 +21,11 @@ compare runs such as 4-bit, 8-bit and fp16 versions of the same model.
 Today it can time a single streaming request, run a load test at a fixed concurrency with chosen
 prompt and output lengths, sweep a grid of these settings, and compare saved runs in tables
 and charts. Planned work is tracked in the [issues](https://github.com/Junaidjameel773/llm-serve-bench/issues). Development and CI need no GPU: tests
-run against a fake streaming server. Published results will come from an RTX 3060 Ti (8 GB) running
-Qwen2.5 models from 0.5B to 3B. No results have been published yet.
+run against a fake streaming server.
+
+Published results come from an RTX 3060 Ti (8 GB) running Qwen2.5 models:
+
+- [Qwen2.5-1.5B at 4-bit, 8-bit and fp16](docs/benchmarks/quantization/README.md) with llama.cpp server
 
 ## Features
 
