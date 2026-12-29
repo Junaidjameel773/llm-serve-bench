@@ -31,15 +31,15 @@ Qwen2.5 models from 0.5B to 3B. No results have been published yet.
 | Concurrent load | Async client holding a fixed number of requests in flight | Available |
 | Controlled lengths | Target prompt and output token counts | Planned |
 | Latency statistics | p50/p95/p99 for TTFT and inter-token latency, throughput, error rate | Available |
-| Saved runs | JSON result files with run metadata | Planned |
+| Saved runs | JSON result files with run metadata | Available |
 | Sweeps | Grid over concurrency, prompt length and output length | Planned |
 | Cost estimate | Cost per 1M output tokens from the GPU hourly price | Planned |
 | Run comparison | Tables and charts across runs, e.g. 4-bit vs 8-bit vs fp16 | Planned |
 
 ## Architecture
 
-This is the target design. The CLI, the client, the load runner, the metrics and the fake
-server exist today.
+This is the target design. The CLI, the client, the load runner, the metrics, the JSON
+results and the fake server exist today.
 
 ```mermaid
 flowchart LR
@@ -107,6 +107,10 @@ Options for `run` only:
 | --- | --- | --- |
 | `--concurrency` | `4` | Number of requests kept in flight |
 | `--requests` | `20` | Total number of requests to send |
+| `--output` | none | Save the run to this JSON file. Missing directories are created |
+| `--force` | off | Replace the output file if it exists |
+| `--label` | none | Short name saved with the run, such as `fp16` |
+| `--note` | none | Free text saved with the run, such as hardware and server version |
 
 ```bash
 uv run llm-serve-bench run --model qwen2.5:0.5b --base-url http://localhost:11434/v1 \
@@ -114,7 +118,24 @@ uv run llm-serve-bench run --model qwen2.5:0.5b --base-url http://localhost:1143
 ```
 
 `run` starts a new request as soon as one finishes (closed loop). Failed requests are counted and
-reported without stopping the run. It exits with status 1 only if no request succeeds.
+reported without stopping the run. It exits with status 1 if no request succeeds or the
+results cannot be saved, and with status 2 if the options or the output path are not usable.
+
+### Saved runs
+
+```bash
+uv run llm-serve-bench run --model qwen2.5:0.5b --base-url http://localhost:11434/v1 \
+  --output results/q4.json --label q4 --note "RTX 3060 Ti, driver and Ollama version"
+```
+
+The file holds a schema version, the time, the tool version, the base URL, the model, the label and the
+note. Each entry in `runs` has the settings, the summary and the raw timings of every request, so
+statistics can be recomputed. Times are in seconds.
+
+The API key is never written, and it is removed from error messages. User names, passwords and query
+strings are removed from the base URL. The note and the prompt are saved as given.
+
+### Metrics
 
 How the numbers are defined:
 

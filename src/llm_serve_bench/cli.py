@@ -3,10 +3,14 @@ import asyncio
 import os
 import sys
 from collections import Counter
+from datetime import UTC, datetime
+from importlib.metadata import version
+from pathlib import Path
 
 import httpx
 
 from llm_serve_bench.client import StreamError, stream_chat
+from llm_serve_bench.results import Results, Run, save_results
 from llm_serve_bench.runner import run_load
 from llm_serve_bench.stats import Summary, summarize
 
@@ -58,6 +62,24 @@ def print_summary(summary: Summary) -> None:
 
 
 def run(args: argparse.Namespace) -> int:
+    # Find problems with the output file before spending time on the run.
+    if args.output:
+        if args.output.is_dir():
+            print(f"{args.output} is a directory", file=sys.stderr)
+            return 2
+        if args.output.exists() and not args.force:
+            print(f"{args.output} already exists, use --force to replace it", file=sys.stderr)
+            return 2
+        try:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            print(f"cannot create the output directory: {exc}", file=sys.stderr)
+            return 2
+    elif args.label or args.note:
+        print("--label and --note need --output", file=sys.stderr)
+        return 2
+
+    created_at = datetime.now(UTC).isoformat(timespec="seconds")
     result = asyncio.run(
         run_load(
             args.base_url,
@@ -73,6 +95,29 @@ def run(args: argparse.Namespace) -> int:
     print_summary(summarize(result))
     for error, count in Counter(result.errors).most_common():
         print(f"{count} x {error.type}: {error.message}", file=sys.stderr)
+    if args.output:
+        settings = {
+            "concurrency": args.concurrency,
+            "requests": args.requests,
+            "prompt": args.prompt,
+            "max_tokens": args.max_tokens,
+            "timeout_s": args.timeout,
+        }
+        results = Results(
+            created_at=created_at,
+            tool_version=version("llm-serve-bench"),
+            base_url=args.base_url,
+            model=args.model,
+            label=args.label,
+            note=args.note,
+            runs=[Run(settings, result)],
+        )
+        try:
+            save_results(args.output, results, api_key=os.environ.get("LSB_API_KEY"))
+        except OSError as exc:
+            print(f"cannot save the results: {exc}", file=sys.stderr)
+            return 1
+        print(f"\nSaved to {args.output}")
     return 0 if result.successes else 1
 
 
@@ -97,6 +142,10 @@ def main(argv: list[str] | None = None) -> int:
     p = commands.add_parser("run", parents=[common], help="run a load test")
     p.add_argument("--concurrency", type=positive_int, default=4, help="requests in flight")
     p.add_argument("--requests", type=positive_int, default=20, help="total requests to send")
+    p.add_argument("--output", type=Path, metavar="PATH", help="save the run to a JSON file")
+    p.add_argument("--force", action="store_true", help="replace an existing output file")
+    p.add_argument("--label", help="short name for the run, such as fp16")
+    p.add_argument("--note", help="free text to save, such as hardware and server version")
     p.set_defaults(func=run)
 
     args = parser.parse_args(argv)
