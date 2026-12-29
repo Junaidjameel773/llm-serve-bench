@@ -72,6 +72,31 @@ ollama pull qwen2.5:0.5b
 uv run llm-serve-bench probe --base-url http://localhost:11434/v1 --model qwen2.5:0.5b
 ```
 
+### Starting a vLLM server
+
+[`compose.yaml`](compose.yaml) serves Qwen2.5-0.5B-Instruct on port 8000, with limits that fit a GPU with 8 GB.
+It needs Docker with the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html):
+
+```bash
+docker compose up
+```
+
+Without Docker, the same server can be started with uv on Linux:
+
+```bash
+uv venv --python 3.12 servers/vllm/.venv
+uv pip install --python servers/vllm/.venv/bin/python vllm==0.36.0
+servers/vllm/.venv/bin/vllm serve Qwen/Qwen2.5-0.5B-Instruct \
+  --host 127.0.0.1 --gpu-memory-utilization 0.8 --max-model-len 4096
+```
+
+The first start downloads the model. Once the server reports that startup is complete, check it:
+
+```bash
+uv run llm-serve-bench probe --model Qwen/Qwen2.5-0.5B-Instruct
+```
+
 ## Configuration
 
 Settings come from environment variables. To use a file, run `cp .env.example .env` and start the tool with
