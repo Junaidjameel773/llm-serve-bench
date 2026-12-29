@@ -1,0 +1,32 @@
+[project]
+name = "llm-serve-bench"
+version = "0.1.0"
+description = "Load tester and benchmark for OpenAI-compatible LLM servers"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Junaid Jameel" }]
+dependencies = ["httpx>=0.28"]
+
+[project.scripts]
+llm-serve-bench = "llm_serve_bench.cli:main"
+
+[project.urls]
+Repository = "https://github.com/Junaidjameel773/llm-serve-bench"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.14"]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

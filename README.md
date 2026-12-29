@@ -1,0 +1,128 @@
+<div align="center">
+
+# llm-serve-bench
+
+Load tester and benchmark for OpenAI-compatible LLM servers: vLLM, llama.cpp server and Ollama.
+
+[![CI](https://github.com/Junaidjameel773/llm-serve-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/Junaidjameel773/llm-serve-bench/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+![Status: active development](https://img.shields.io/badge/status-active%20development-orange)
+
+</div>
+
+## Introduction
+
+How many concurrent users can one GPU serve, how long do they wait for the first token, and what does
+a million tokens cost? llm-serve-bench aims to answer these questions for any server that speaks the
+OpenAI chat completions API. It is being built to sweep concurrency and prompt/output lengths, then
+compare runs such as 4-bit, 8-bit and fp16 versions of the same model.
+
+Today it can time a single streaming request. Everything marked Planned below is tracked in the
+[issues](https://github.com/Junaidjameel773/llm-serve-bench/issues). Development and CI need no GPU: tests
+run against a fake streaming server. Published results will come from an RTX 3060 Ti (8 GB) running
+Qwen2.5 models from 0.5B to 3B. No results have been published yet.
+
+## Features
+
+| Feature | Description | Status |
+| --- | --- | --- |
+| Single-request probe | TTFT, total time and decode speed for one streaming request | Available |
+| Concurrent load | Async client holding a fixed number of requests in flight | Planned |
+| Controlled lengths | Target prompt and output token counts | Planned |
+| Latency statistics | p50/p95/p99 for TTFT and inter-token latency, throughput, error rate | Planned |
+| Saved runs | JSON result files with run metadata | Planned |
+| Sweeps | Grid over concurrency, prompt length and output length | Planned |
+| Cost estimate | Cost per 1M output tokens from the GPU hourly price | Planned |
+| Run comparison | Tables and charts across runs, e.g. 4-bit vs 8-bit vs fp16 | Planned |
+
+## Architecture
+
+This is the target design. The CLI, the client and the fake server exist today.
+
+```mermaid
+flowchart LR
+    CLI[CLI] --> Sweep[Sweep runner]
+    Sweep --> Client[Async streaming client]
+    Client -->|chat completions over SSE| Real[vLLM / llama.cpp / Ollama]
+    Client -->|tests and CI| Fake[Fake streaming server]
+    Client --> Metrics[Metrics and percentiles]
+    Metrics --> Results[(JSON results)]
+    Price[GPU hourly price] --> Compare
+    Results --> Compare[Compare]
+    Compare --> Report[Tables and charts]
+```
+
+## Quick start
+
+Requires [uv](https://docs.astral.sh/uv/) and a running OpenAI-compatible server.
+
+```bash
+git clone https://github.com/Junaidjameel773/llm-serve-bench.git
+cd llm-serve-bench
+uv sync
+```
+
+Point it at a server, for example a local Ollama:
+
+```bash
+ollama pull qwen2.5:0.5b
+uv run llm-serve-bench probe --base-url http://localhost:11434/v1 --model qwen2.5:0.5b
+```
+
+## Configuration
+
+Settings come from environment variables. To use a file, run `cp .env.example .env` and start the tool with
+`uv run --env-file .env llm-serve-bench probe`. Command-line flags take precedence.
+
+| Variable | Flag | Default | Description |
+| --- | --- | --- | --- |
+| `LSB_BASE_URL` | `--base-url` | `http://localhost:8000/v1` | Server base URL, including `/v1` |
+| `LSB_MODEL` | `--model` | none, required | Model name as the server knows it |
+| `LSB_API_KEY` | none | empty | Bearer token, if the server requires one |
+
+## Usage
+
+| Command | Description | Status |
+| --- | --- | --- |
+| `llm-serve-bench probe` | Time one streaming request | Available |
+| `llm-serve-bench run` | Run a load test or a sweep and save the results | Planned |
+| `llm-serve-bench compare` | Compare saved runs | Planned |
+
+`probe` options, in addition to those listed under Configuration:
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--prompt` | a short built-in prompt | Text to send |
+| `--max-tokens` | `64` | Maximum number of tokens to generate |
+| `--timeout` | `60` | Seconds without data before the request fails |
+
+It exits with status 1 if the request fails or the stream ends early.
+
+How the numbers are defined:
+
+- **TTFT**: time from sending the request to the first chunk with content. Empty role chunks are ignored.
+- **Decode speed**: output tokens after the first, divided by the time between the first and last content chunk.
+- **Output tokens**: taken from the server's `usage` data, or the number of content chunks if it sends none.
+
+## Development
+
+```bash
+uv sync                      # install dependencies
+uv run pytest                # run tests, no GPU needed
+uv run ruff check            # lint
+uv run ruff format           # format
+uv run ruff format --check   # check formatting, as CI does
+```
+
+## Roadmap
+
+| Milestone | Goal |
+| --- | --- |
+| v0.1 Core load generator | Concurrent load, controlled lengths, percentiles, saved runs, first check on a real GPU |
+| v0.2 Sweeps and comparison | Sweep files, cost estimates, comparison tables and charts, quantization benchmark |
+| v0.3 Ship-ready | End-to-end tests, cross-server benchmark, methodology and results docs, release |
+
+## License
+
+[MIT](LICENSE)
