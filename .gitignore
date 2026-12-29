@@ -15,9 +15,10 @@ venv/
 .ruff_cache/
 .coverage
 
-# Benchmark output, models and other data
+# Benchmark output, models, server installs and other data
 data/
 results/
+servers/
 
 # Local tooling
 .claude/

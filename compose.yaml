@@ -1,0 +1,26 @@
+# Serves a small model with vLLM on port 8000. The limits are sized for a GPU with 8 GB.
+# Needs Docker with the NVIDIA Container Toolkit.
+services:
+  vllm:
+    image: vllm/vllm-openai:v0.36.0
+    command:
+      - --model=Qwen/Qwen2.5-0.5B-Instruct
+      - --gpu-memory-utilization=0.8
+      - --max-model-len=4096
+    ports:
+      # Only reachable from this machine, as the server has no API key.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - huggingface:/root/.cache/huggingface
+    # PyTorch shares memory between processes and needs more than Docker's default.
+    ipc: host
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  huggingface:

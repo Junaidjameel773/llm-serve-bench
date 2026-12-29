@@ -23,3 +23,5 @@ jobs:
       - run: uv run ruff check
       - run: uv run ruff format --check
       - run: uv run pytest
+      # Only checks the file. Runners have no GPU to start the server on.
+      - run: docker compose config --quiet
