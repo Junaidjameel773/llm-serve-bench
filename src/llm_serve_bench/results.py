@@ -62,7 +62,7 @@ def save_results(path: Path, results: Results, api_key: str | None = None) -> No
             {
                 "settings": run.settings,
                 # For readers of the file. load_results ignores it, as it can be recomputed.
-                "summary": asdict(summarize(run.result)),
+                "summary": asdict(summarize(run.result, run.settings.get("gpu_hourly_price"))),
                 "duration_s": run.result.duration_s,
                 "requests": [outcome(o) for o in run.result.outcomes],
             }
