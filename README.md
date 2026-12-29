@@ -26,6 +26,7 @@ run against a fake streaming server.
 Published results come from an RTX 3060 Ti (8 GB) running Qwen2.5 models:
 
 - [Qwen2.5-1.5B at 4-bit, 8-bit and fp16](docs/benchmarks/quantization/README.md) with llama.cpp server
+- [vLLM, llama.cpp server and Ollama](docs/benchmarks/servers/README.md) with Qwen2.5-0.5B in fp16
 
 ## Features
 
