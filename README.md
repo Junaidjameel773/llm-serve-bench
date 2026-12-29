@@ -18,7 +18,7 @@ a million tokens cost? llm-serve-bench aims to answer these questions for any se
 OpenAI chat completions API. It is being built to sweep concurrency and prompt/output lengths, then
 compare runs such as 4-bit, 8-bit and fp16 versions of the same model.
 
-Today it can time a single streaming request. Everything marked Planned below is tracked in the
+Today it can time a single streaming request and run a load test at a fixed concurrency. Everything marked Planned below is tracked in the
 [issues](https://github.com/Junaidjameel773/llm-serve-bench/issues). Development and CI need no GPU: tests
 run against a fake streaming server. Published results will come from an RTX 3060 Ti (8 GB) running
 Qwen2.5 models from 0.5B to 3B. No results have been published yet.
@@ -28,7 +28,7 @@ Qwen2.5 models from 0.5B to 3B. No results have been published yet.
 | Feature | Description | Status |
 | --- | --- | --- |
 | Single-request probe | TTFT, total time and decode speed for one streaming request | Available |
-| Concurrent load | Async client holding a fixed number of requests in flight | Planned |
+| Concurrent load | Async client holding a fixed number of requests in flight | Available |
 | Controlled lengths | Target prompt and output token counts | Planned |
 | Latency statistics | p50/p95/p99 for TTFT and inter-token latency, throughput, error rate | Planned |
 | Saved runs | JSON result files with run metadata | Planned |
@@ -38,7 +38,7 @@ Qwen2.5 models from 0.5B to 3B. No results have been published yet.
 
 ## Architecture
 
-This is the target design. The CLI, the client and the fake server exist today.
+This is the target design. The CLI, the client, the load runner and the fake server exist today.
 
 ```mermaid
 flowchart LR
@@ -86,10 +86,11 @@ Settings come from environment variables. To use a file, run `cp .env.example .e
 | Command | Description | Status |
 | --- | --- | --- |
 | `llm-serve-bench probe` | Time one streaming request | Available |
-| `llm-serve-bench run` | Run a load test or a sweep and save the results | Planned |
+| `llm-serve-bench run` | Run a load test at a fixed concurrency | Available |
+| `llm-serve-bench run --sweep` | Run a grid of settings from a file | Planned |
 | `llm-serve-bench compare` | Compare saved runs | Planned |
 
-`probe` options, in addition to those listed under Configuration:
+`probe` and `run` options, in addition to those listed under Configuration:
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -97,7 +98,22 @@ Settings come from environment variables. To use a file, run `cp .env.example .e
 | `--max-tokens` | `64` | Maximum number of tokens to generate |
 | `--timeout` | `60` | Seconds without data before the request fails |
 
-It exits with status 1 if the request fails or the stream ends early.
+`probe` exits with status 1 if the request fails or the stream ends early.
+
+Options for `run` only:
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--concurrency` | `4` | Number of requests kept in flight |
+| `--requests` | `20` | Total number of requests to send |
+
+```bash
+uv run llm-serve-bench run --model qwen2.5:0.5b --base-url http://localhost:11434/v1 \
+  --concurrency 8 --requests 100
+```
+
+`run` starts a new request as soon as one finishes (closed loop). Failed requests are counted and
+reported without stopping the run. It exits with status 1 only if no request succeeds.
 
 How the numbers are defined:
 
