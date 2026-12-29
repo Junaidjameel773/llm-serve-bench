@@ -41,6 +41,29 @@ def test_failures_raise(fake_llm, failure, error):
         run(fake_llm.url, timeout=0.5)
 
 
+def replay(*events):
+    """Run stream_chat against fixed events, for payloads the fake server never sends."""
+    text = "".join(f"data: {event}\n\n" for event in events)
+
+    async def go():
+        transport = httpx.MockTransport(lambda request: httpx.Response(200, text=text))
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await stream_chat(client, "http://test/v1", "fake", "hi")
+
+    return asyncio.run(go())
+
+
+def test_null_delta_is_ignored():
+    content = '{"choices": [{"delta": {"content": "a"}}]}'
+    assert replay(content, '{"choices": [{"delta": null}]}', "[DONE]").output_tokens == 1
+
+
+@pytest.mark.parametrize("event", ["[]", "null", "{"])
+def test_malformed_event_is_a_stream_error(event):
+    with pytest.raises(StreamError):
+        replay(event)
+
+
 def test_cli_probe(fake_llm, capsys):
     fake_llm.failures = [None, "http-500"]
     assert main(["probe", "--base-url", fake_llm.url, "--model", "fake"]) == 0

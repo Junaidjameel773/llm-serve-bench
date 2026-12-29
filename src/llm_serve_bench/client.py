@@ -57,12 +57,14 @@ async def stream_chat(
                 event = json.loads(data)
             except json.JSONDecodeError as exc:
                 raise StreamError(f"invalid JSON in stream: {data[:200]}") from exc
+            if not isinstance(event, dict):
+                raise StreamError(f"unexpected event in stream: {data[:200]}")
             if "error" in event:
                 raise StreamError(f"server error in stream: {event['error']}")
             if usage := event.get("usage"):
                 usage_tokens = usage.get("completion_tokens")
             choices = event.get("choices")
-            if choices and choices[0].get("delta", {}).get("content"):
+            if choices and (choices[0].get("delta") or {}).get("content"):
                 arrivals.append(now)
     total_s = time.perf_counter() - start
 

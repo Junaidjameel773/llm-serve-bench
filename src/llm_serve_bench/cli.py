@@ -2,43 +2,92 @@ import argparse
 import asyncio
 import os
 import sys
+from collections import Counter
 
 import httpx
 
-from llm_serve_bench.client import RequestResult, StreamError, stream_chat
+from llm_serve_bench.client import StreamError, stream_chat
+from llm_serve_bench.runner import run_load
 
 
-async def probe(args: argparse.Namespace) -> RequestResult:
+def positive_int(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, got {value}")
+    return value
+
+
+def auth_headers() -> dict[str, str]:
     api_key = os.environ.get("LSB_API_KEY")
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-    async with httpx.AsyncClient(headers=headers, timeout=args.timeout) as client:
-        return await stream_chat(client, args.base_url, args.model, args.prompt, args.max_tokens)
+    return {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="llm-serve-bench")
-    commands = parser.add_subparsers(dest="command", required=True)
-    p = commands.add_parser("probe", help="time a single streaming request")
-    p.add_argument("--base-url", default=os.environ.get("LSB_BASE_URL", "http://localhost:8000/v1"))
-    p.add_argument("--model", default=os.environ.get("LSB_MODEL"))
-    p.add_argument("--prompt", default="Explain what a token is in one paragraph.")
-    p.add_argument("--max-tokens", type=int, default=64)
-    p.add_argument(
-        "--timeout", type=float, default=60.0, help="seconds without data before failing"
-    )
-    args = parser.parse_args(argv)
-    if not args.model:
-        parser.error("set --model or LSB_MODEL")
+def probe(args: argparse.Namespace) -> int:
+    async def send():
+        async with httpx.AsyncClient(headers=auth_headers(), timeout=args.timeout) as client:
+            return await stream_chat(
+                client, args.base_url, args.model, args.prompt, args.max_tokens
+            )
 
-    try:
-        result = asyncio.run(probe(args))
-    except (httpx.HTTPError, httpx.InvalidURL, StreamError) as exc:
-        print(f"request failed: {type(exc).__name__}: {exc}", file=sys.stderr)
-        return 1
-
+    result = asyncio.run(send())
     speed = result.decode_tokens_per_s
     print(f"TTFT           {result.ttft_s * 1000:.1f} ms")
     print(f"Total time     {result.total_s * 1000:.1f} ms")
     print(f"Output tokens  {result.output_tokens}")
     print(f"Decode speed   {f'{speed:.1f} tokens/s' if speed else 'n/a'}")
     return 0
+
+
+def run(args: argparse.Namespace) -> int:
+    result = asyncio.run(
+        run_load(
+            args.base_url,
+            args.model,
+            args.prompt,
+            concurrency=args.concurrency,
+            requests=args.requests,
+            max_tokens=args.max_tokens,
+            timeout_s=args.timeout,
+            headers=auth_headers(),
+        )
+    )
+    print(f"Requests       {len(result.outcomes)}")
+    print(f"Succeeded      {len(result.successes)}")
+    print(f"Failed         {len(result.errors)}")
+    print(f"Duration       {result.duration_s:.2f} s")
+    for error, count in Counter(result.errors).most_common():
+        print(f"{count} x {error.type}: {error.message}", file=sys.stderr)
+    return 0 if result.successes else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="llm-serve-bench")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--base-url", default=os.environ.get("LSB_BASE_URL", "http://localhost:8000/v1")
+    )
+    common.add_argument("--model", default=os.environ.get("LSB_MODEL"))
+    common.add_argument("--prompt", default="Explain what a token is in one paragraph.")
+    common.add_argument("--max-tokens", type=positive_int, default=64)
+    common.add_argument(
+        "--timeout", type=float, default=60.0, help="seconds without data before failing"
+    )
+
+    p = commands.add_parser("probe", parents=[common], help="time a single streaming request")
+    p.set_defaults(func=probe)
+
+    p = commands.add_parser("run", parents=[common], help="run a load test")
+    p.add_argument("--concurrency", type=positive_int, default=4, help="requests in flight")
+    p.add_argument("--requests", type=positive_int, default=20, help="total requests to send")
+    p.set_defaults(func=run)
+
+    args = parser.parse_args(argv)
+    if not args.model:
+        parser.error("set --model or LSB_MODEL")
+    try:
+        return args.func(args)
+    except (httpx.HTTPError, httpx.InvalidURL, StreamError) as exc:
+        print(f"request failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
