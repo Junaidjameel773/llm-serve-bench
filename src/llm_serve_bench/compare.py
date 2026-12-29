@@ -45,8 +45,8 @@ def run_names(paths: list[Path], files: list[Results]) -> list[str]:
         f"{name} ({path})" if counts[name] > 1 else name
         for name, path in zip(names, paths, strict=True)
     ]
-    # Line breaks and pipes would break the table.
-    return [" ".join(name.split()).replace("|", "\\|") for name in names]
+    # Line breaks would break the table and the chart legend.
+    return [" ".join(name.split()) for name in names]
 
 
 def cells(summary: Summary | None, base: Summary | None) -> list[str]:
@@ -83,12 +83,19 @@ def cells(summary: Summary | None, base: Summary | None) -> list[str]:
     return row
 
 
-def compare_files(paths: list[Path]) -> str:
-    """Raises OSError or ResultsError if a file cannot be used."""
-    files = [load_results(path) for path in paths]
-    names = run_names(paths, files)
-    runs = [summaries(path, results) for path, results in zip(paths, files, strict=True)]
+def load_runs(paths: list[Path]) -> tuple[list[str], list[dict[Combination, Summary]]]:
+    """The name and the summaries of each file.
 
+    Raises OSError or ResultsError if a file cannot be used.
+    """
+    files = [load_results(path) for path in paths]
+    runs = [summaries(path, results) for path, results in zip(paths, files, strict=True)]
+    return run_names(paths, files), runs
+
+
+def markdown_table(names: list[str], runs: list[dict[Combination, Summary]]) -> str:
+    # A pipe in a name would start a new cell.
+    names = [name.replace("|", "\\|") for name in names]
     rows = [HEADERS, ["---:"] * 3 + ["---"] + ["---:"] * 7]
     for combination in sorted(set().union(*runs)):
         base = runs[0].get(combination)

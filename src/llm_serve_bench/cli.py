@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 
 from llm_serve_bench.client import StreamError, stream_chat
-from llm_serve_bench.compare import compare_files
+from llm_serve_bench.compare import load_runs, markdown_table
 from llm_serve_bench.prompts import make_prompts
 from llm_serve_bench.results import Results, ResultsError, Run, save_results
 from llm_serve_bench.runner import LoadResult, run_load
@@ -193,11 +193,29 @@ def print_result(result: LoadResult, settings: dict) -> None:
 
 
 def compare(args: argparse.Namespace) -> int:
+    if args.charts:
+        try:
+            from llm_serve_bench.charts import save_charts
+        except ImportError as exc:
+            print(
+                f"--charts needs matplotlib ({exc}), install it with: uv sync --extra charts",
+                file=sys.stderr,
+            )
+            return 2
     try:
-        print(compare_files([args.base, *args.others]))
+        names, runs = load_runs([args.base, *args.others])
     except (OSError, ResultsError) as exc:
         print(f"cannot compare: {exc}", file=sys.stderr)
         return 2
+    print(markdown_table(names, runs))
+    if args.charts:
+        try:
+            paths = save_charts(args.charts, names, runs)
+        except OSError as exc:
+            print(f"cannot save the charts: {exc}", file=sys.stderr)
+            return 1
+        # Not on stdout, so that the table can be redirected to a file.
+        print(f"Saved {' and '.join(map(str, paths))}", file=sys.stderr)
     return 0
 
 
@@ -252,6 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     p = commands.add_parser("compare", help="compare saved runs in a Markdown table")
     p.add_argument("base", type=Path, metavar="BASE", help="results file to compare against")
     p.add_argument("others", type=Path, nargs="+", metavar="FILE", help="other results files")
+    p.add_argument("--charts", type=Path, metavar="DIR", help="also save PNG charts here")
     p.set_defaults(func=compare)
 
     args = parser.parse_args(argv)

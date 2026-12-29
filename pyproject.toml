@@ -9,6 +9,9 @@ license-files = ["LICENSE"]
 authors = [{ name = "Junaid Jameel" }]
 dependencies = ["httpx>=0.28"]
 
+[project.optional-dependencies]
+charts = ["matplotlib>=3.10"]
+
 [project.scripts]
 llm-serve-bench = "llm_serve_bench.cli:main"
 
