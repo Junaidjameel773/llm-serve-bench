@@ -92,6 +92,10 @@ def test_cli_saves_run(cli_run, tmp_path, fake_llm):
     assert results.base_url == fake_llm.url
     [run] = results.runs
     assert run.settings["requests"] == 3
+    # The seed is saved even when it was chosen at random, so the prompts can be sent again.
+    assert isinstance(run.settings["seed"], int)
+    assert (run.settings["prompt_tokens"], run.settings["output_tokens"]) == (128, 64)
+    assert run.result.successes[0].prompt_tokens == 128
     assert len(run.result.successes) == 2
     assert [e.type for e in run.result.errors] == ["HTTP 500"]
 

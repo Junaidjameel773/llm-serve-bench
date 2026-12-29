@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import os
+import random
 import sys
 from collections import Counter
 from datetime import UTC, datetime
@@ -10,6 +11,7 @@ from pathlib import Path
 import httpx
 
 from llm_serve_bench.client import StreamError, stream_chat
+from llm_serve_bench.prompts import make_prompts
 from llm_serve_bench.results import Results, Run, save_results
 from llm_serve_bench.runner import run_load
 from llm_serve_bench.stats import Summary, summarize
@@ -80,27 +82,38 @@ def run(args: argparse.Namespace) -> int:
         return 2
 
     created_at = datetime.now(UTC).isoformat(timespec="seconds")
+    # A new seed each time, so that a server's prefix cache cannot help a repeated run.
+    seed = random.randrange(2**32) if args.seed is None else args.seed
     result = asyncio.run(
         run_load(
             args.base_url,
             args.model,
-            args.prompt,
+            make_prompts(args.requests, args.prompt_tokens, seed),
             concurrency=args.concurrency,
-            requests=args.requests,
-            max_tokens=args.max_tokens,
+            max_tokens=args.output_tokens,
+            ignore_eos=args.ignore_eos,
             timeout_s=args.timeout,
             headers=auth_headers(),
         )
     )
     print_summary(summarize(result))
+    counted = [r.prompt_tokens for r in result.successes if r.prompt_tokens is not None]
+    reported = f"{min(counted)} to {max(counted)}" if counted else "not reported"
+    short = sum(r.output_tokens < args.output_tokens for r in result.successes)
+    print()
+    print(f"Prompt tokens  {reported} (target {args.prompt_tokens})")
+    print(f"Short outputs  {short} (target {args.output_tokens} tokens)")
+    print(f"Seed           {seed}")
     for error, count in Counter(result.errors).most_common():
         print(f"{count} x {error.type}: {error.message}", file=sys.stderr)
     if args.output:
         settings = {
             "concurrency": args.concurrency,
             "requests": args.requests,
-            "prompt": args.prompt,
-            "max_tokens": args.max_tokens,
+            "prompt_tokens": args.prompt_tokens,
+            "output_tokens": args.output_tokens,
+            "ignore_eos": args.ignore_eos,
+            "seed": seed,
             "timeout_s": args.timeout,
         }
         results = Results(
@@ -130,18 +143,30 @@ def main(argv: list[str] | None = None) -> int:
         "--base-url", default=os.environ.get("LSB_BASE_URL", "http://localhost:8000/v1")
     )
     common.add_argument("--model", default=os.environ.get("LSB_MODEL"))
-    common.add_argument("--prompt", default="Explain what a token is in one paragraph.")
-    common.add_argument("--max-tokens", type=positive_int, default=64)
     common.add_argument(
         "--timeout", type=float, default=60.0, help="seconds without data before failing"
     )
 
     p = commands.add_parser("probe", parents=[common], help="time a single streaming request")
+    p.add_argument("--prompt", default="Explain what a token is in one paragraph.")
+    p.add_argument("--max-tokens", type=positive_int, default=64)
     p.set_defaults(func=probe)
 
     p = commands.add_parser("run", parents=[common], help="run a load test")
     p.add_argument("--concurrency", type=positive_int, default=4, help="requests in flight")
     p.add_argument("--requests", type=positive_int, default=20, help="total requests to send")
+    p.add_argument(
+        "--prompt-tokens", type=positive_int, default=128, help="approximate prompt length"
+    )
+    p.add_argument(
+        "--output-tokens", type=positive_int, default=64, help="output length to ask for"
+    )
+    p.add_argument(
+        "--ignore-eos",
+        action="store_true",
+        help="ask the server to generate the full output length, if it supports this",
+    )
+    p.add_argument("--seed", type=int, help="reuse the prompts of an earlier run")
     p.add_argument("--output", type=Path, metavar="PATH", help="save the run to a JSON file")
     p.add_argument("--force", action="store_true", help="replace an existing output file")
     p.add_argument("--label", help="short name for the run, such as fp16")

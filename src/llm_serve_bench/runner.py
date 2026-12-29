@@ -33,25 +33,25 @@ class LoadResult:
 async def run_load(
     base_url: str,
     model: str,
-    prompt: str,
+    prompts: list[str],
     *,
     concurrency: int,
-    requests: int,
     max_tokens: int = 64,
+    ignore_eos: bool = False,
     timeout_s: float = 60.0,
     headers: dict[str, str] | None = None,
 ) -> LoadResult:
-    """Send `requests` requests with `concurrency` in flight. Failed requests are recorded.
+    """Send one request per prompt with `concurrency` in flight. Failed requests are recorded.
 
     Raises httpx.InvalidURL if the base URL cannot be parsed.
     """
     outcomes: list[RequestResult | RequestError] = []
-    pending = iter(range(requests))
+    pending = iter(prompts)
 
     async def worker(client: httpx.AsyncClient) -> None:
-        for _ in pending:
+        for prompt in pending:
             try:
-                outcome = await stream_chat(client, base_url, model, prompt, max_tokens)
+                outcome = await stream_chat(client, base_url, model, prompt, max_tokens, ignore_eos)
             except httpx.HTTPStatusError as exc:
                 response = exc.response
                 outcome = RequestError(f"HTTP {response.status_code}", response.reason_phrase)
@@ -64,6 +64,6 @@ async def run_load(
     limits = httpx.Limits(max_connections=None)
     async with httpx.AsyncClient(headers=headers, timeout=timeout_s, limits=limits) as client:
         start = time.perf_counter()
-        await asyncio.gather(*(worker(client) for _ in range(min(concurrency, requests))))
+        await asyncio.gather(*(worker(client) for _ in range(min(concurrency, len(prompts)))))
         duration_s = time.perf_counter() - start
     return LoadResult(outcomes, duration_s)

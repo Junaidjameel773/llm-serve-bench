@@ -18,7 +18,8 @@ a million tokens cost? llm-serve-bench aims to answer these questions for any se
 OpenAI chat completions API. It is being built to sweep concurrency and prompt/output lengths, then
 compare runs such as 4-bit, 8-bit and fp16 versions of the same model.
 
-Today it can time a single streaming request and run a load test at a fixed concurrency. Everything marked Planned below is tracked in the
+Today it can time a single streaming request and run a load test at a fixed concurrency with chosen
+prompt and output lengths. Everything marked Planned below is tracked in the
 [issues](https://github.com/Junaidjameel773/llm-serve-bench/issues). Development and CI need no GPU: tests
 run against a fake streaming server. Published results will come from an RTX 3060 Ti (8 GB) running
 Qwen2.5 models from 0.5B to 3B. No results have been published yet.
@@ -29,7 +30,7 @@ Qwen2.5 models from 0.5B to 3B. No results have been published yet.
 | --- | --- | --- |
 | Single-request probe | TTFT, total time and decode speed for one streaming request | Available |
 | Concurrent load | Async client holding a fixed number of requests in flight | Available |
-| Controlled lengths | Target prompt and output token counts | Planned |
+| Controlled lengths | Target prompt and output token counts | Available |
 | Latency statistics | p50/p95/p99 for TTFT and inter-token latency, throughput, error rate | Available |
 | Saved runs | JSON result files with run metadata | Available |
 | Sweeps | Grid over concurrency, prompt length and output length | Planned |
@@ -91,7 +92,7 @@ Settings come from environment variables. To use a file, run `cp .env.example .e
 | `llm-serve-bench run --sweep` | Run a grid of settings from a file | Planned |
 | `llm-serve-bench compare` | Compare saved runs | Planned |
 
-`probe` and `run` options, in addition to those listed under Configuration:
+`probe` options, in addition to those listed under Configuration:
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -101,12 +102,17 @@ Settings come from environment variables. To use a file, run `cp .env.example .e
 
 `probe` exits with status 1 if the request fails or the stream ends early.
 
-Options for `run` only:
+`run` options, in addition to those listed under Configuration:
 
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--concurrency` | `4` | Number of requests kept in flight |
 | `--requests` | `20` | Total number of requests to send |
+| `--prompt-tokens` | `128` | Approximate prompt length |
+| `--output-tokens` | `64` | Output length to ask for |
+| `--ignore-eos` | off | Send `ignore_eos: true`, so a server that supports it generates the full output length |
+| `--seed` | random, printed | Reuse the prompts of an earlier run |
+| `--timeout` | `60` | Seconds without data before a request fails |
 | `--output` | none | Save the run to this JSON file. Missing directories are created |
 | `--force` | off | Replace the output file if it exists |
 | `--label` | none | Short name saved with the run, such as `fp16` |
@@ -114,8 +120,15 @@ Options for `run` only:
 
 ```bash
 uv run llm-serve-bench run --model qwen2.5:0.5b --base-url http://localhost:11434/v1 \
-  --concurrency 8 --requests 100
+  --concurrency 8 --requests 100 --prompt-tokens 256 --output-tokens 128
 ```
+
+Prompt length is approximate: prompts are made of common words, counted as one token each, because an
+exact count needs the model's tokenizer. The server also adds its chat template. `run` prints the range of
+prompt lengths the server reports, and how many outputs stopped short of the target length.
+
+Every prompt starts with different text, so prefix caching does not shorten TTFT. Repeating a `--seed`
+against a running server sends the same prompts again, which its cache may then answer faster.
 
 `run` starts a new request as soon as one finishes (closed loop). Failed requests are counted and
 reported without stopping the run. It exits with status 1 if no request succeeds or the
@@ -133,7 +146,8 @@ note. Each entry in `runs` has the settings, the summary and the raw timings of 
 statistics can be recomputed. Times are in seconds.
 
 The API key is never written, and it is removed from error messages. User names, passwords and query
-strings are removed from the base URL. The note and the prompt are saved as given.
+strings are removed from the base URL. The note is saved as given. Prompts are not saved, but
+the seed that produces them is.
 
 ### Metrics
 

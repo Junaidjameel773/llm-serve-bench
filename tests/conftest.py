@@ -25,14 +25,17 @@ class FakeServer(ThreadingHTTPServer):
         # One entry per incoming request, in arrival order: a failure name, or None to succeed.
         # Requests after the end of the list succeed.
         self.failures: list[str | None] = []
+        # Request bodies in arrival order.
+        self.bodies: list[dict] = []
         # A stalled request counts as in flight until the client's disconnect is noticed.
         self.in_flight = 0
         self.max_in_flight = 0
         self.lock = threading.Lock()
 
-    def start_request(self) -> str | None:
-        """Count the request as in flight and return the failure to inject, if any."""
+    def start_request(self, body: dict) -> str | None:
+        """Record the request as in flight and return the failure to inject, if any."""
         with self.lock:
+            self.bodies.append(body)
             self.in_flight += 1
             self.max_in_flight = max(self.max_in_flight, self.in_flight)
             failure = self.failures.pop(0) if self.failures else None
@@ -46,7 +49,7 @@ class FakeLLM(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.counted = True
         try:
-            self.respond(body, self.server.start_request())
+            self.respond(body, self.server.start_request(body))
         finally:
             self.finish_request()
 
@@ -85,7 +88,10 @@ class FakeLLM(BaseHTTPRequestHandler):
                 # Readable means the client gave up and closed the connection.
                 select.select([self.connection], [], [])
                 return
-        self.event({"choices": [], "usage": {"completion_tokens": tokens}})
+        # One token per word, plus nothing for a chat template.
+        prompt_tokens = len(body["messages"][0]["content"].split())
+        usage = {"prompt_tokens": prompt_tokens, "completion_tokens": tokens}
+        self.event({"choices": [], "usage": usage})
         self.finish_request()
         self.wfile.write(b"data: [DONE]\n\n")
 
