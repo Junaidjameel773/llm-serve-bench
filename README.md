@@ -31,7 +31,7 @@ Qwen2.5 models from 0.5B to 3B. No results have been published yet.
 | Single-request probe | TTFT, total time and decode speed for one streaming request | Available |
 | Concurrent load | Async client holding a fixed number of requests in flight | Available |
 | Controlled lengths | Target prompt and output token counts | Available |
-| Latency statistics | p50/p95/p99 for TTFT and inter-token latency, throughput, error rate | Planned |
+| Latency statistics | p50/p95/p99 for TTFT and inter-token latency, throughput, error rate | Available |
 | Saved runs | JSON result files with run metadata | Planned |
 | Sweeps | Grid over concurrency, prompt length and output length | Planned |
 | Cost estimate | Cost per 1M output tokens from the GPU hourly price | Planned |
@@ -39,7 +39,8 @@ Qwen2.5 models from 0.5B to 3B. No results have been published yet.
 
 ## Architecture
 
-This is the target design. The CLI, the client, the load runner and the fake server exist today.
+This is the target design. The CLI, the client, the load runner, the metrics and the fake
+server exist today.
 
 ```mermaid
 flowchart LR
@@ -87,7 +88,7 @@ Settings come from environment variables. To use a file, run `cp .env.example .e
 | Command | Description | Status |
 | --- | --- | --- |
 | `llm-serve-bench probe` | Time one streaming request | Available |
-| `llm-serve-bench run` | Run a load test at a fixed concurrency | Available |
+| `llm-serve-bench run` | Run a load test at a fixed concurrency and print latency, throughput and error rate | Available |
 | `llm-serve-bench run --sweep` | Run a grid of settings from a file | Planned |
 | `llm-serve-bench compare` | Compare saved runs | Planned |
 
@@ -133,6 +134,12 @@ How the numbers are defined:
 - **TTFT**: time from sending the request to the first chunk with content. Empty role chunks are ignored.
 - **Decode speed**: output tokens after the first, divided by the time between the first and last content chunk.
 - **Output tokens**: taken from the server's `usage` data, or the number of content chunks if it sends none.
+- **Inter-token latency**: per request, the time between the first and last content chunk divided by output tokens
+  minus one. Chunks that hold several tokens therefore do not distort it.
+- **Request rate and output speed**: successful requests, and their output tokens, divided by the wall-clock
+  duration of the whole run.
+- **p50, p95, p99**: percentiles over successful requests, interpolated between the closest values. With few
+  requests, p95 and p99 are close to the slowest one.
 
 ## Development
 

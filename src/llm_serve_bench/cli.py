@@ -10,6 +10,7 @@ import httpx
 from llm_serve_bench.client import StreamError, stream_chat
 from llm_serve_bench.prompts import make_prompts
 from llm_serve_bench.runner import run_load
+from llm_serve_bench.stats import Summary, summarize
 
 
 def positive_int(text: str) -> int:
@@ -40,6 +41,24 @@ def probe(args: argparse.Namespace) -> int:
     return 0
 
 
+def print_summary(summary: Summary) -> None:
+    print(f"Requests       {summary.requests}")
+    print(f"Succeeded      {summary.succeeded}")
+    print(f"Failed         {summary.requests - summary.succeeded} ({summary.error_rate:.1%})")
+    print(f"Duration       {summary.duration_s:.2f} s")
+    print(f"Request rate   {summary.requests_per_s:.2f} requests/s")
+    print(f"Output speed   {summary.output_tokens_per_s:.1f} tokens/s")
+    print()
+    print(f"{'Latency (ms)':<15}{'p50':>10}{'p95':>10}{'p99':>10}")
+    for label, p in [
+        ("TTFT", summary.ttft_s),
+        ("Inter-token", summary.inter_token_s),
+        ("Total time", summary.total_s),
+    ]:
+        cells = [f"{v * 1000:.1f}" for v in (p.p50, p.p95, p.p99)] if p else ["n/a"] * 3
+        print(f"{label:<15}" + "".join(f"{cell:>10}" for cell in cells))
+
+
 def run(args: argparse.Namespace) -> int:
     # A new seed each time, so that a server's prefix cache cannot help a repeated run.
     seed = random.randrange(2**32) if args.seed is None else args.seed
@@ -55,13 +74,11 @@ def run(args: argparse.Namespace) -> int:
             headers=auth_headers(),
         )
     )
+    print_summary(summarize(result))
     counted = [r.prompt_tokens for r in result.successes if r.prompt_tokens is not None]
     reported = f"{min(counted)} to {max(counted)}" if counted else "not reported"
     short = sum(r.output_tokens < args.output_tokens for r in result.successes)
-    print(f"Requests       {len(result.outcomes)}")
-    print(f"Succeeded      {len(result.successes)}")
-    print(f"Failed         {len(result.errors)}")
-    print(f"Duration       {result.duration_s:.2f} s")
+    print()
     print(f"Prompt tokens  {reported} (target {args.prompt_tokens})")
     print(f"Short outputs  {short} (target {args.output_tokens} tokens)")
     print(f"Seed           {seed}")
