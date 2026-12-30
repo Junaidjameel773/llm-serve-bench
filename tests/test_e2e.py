@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sysconfig
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,14 @@ def run_command(*args, status=0):
     )
     assert result.returncode == status, result.stderr
     return result.stdout
+
+
+def test_version_matches_the_project_file_and_changelog():
+    root = Path(__file__).parent.parent
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert run_command("--version") == f"llm-serve-bench {project['version']}\n"
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert f"\n## {project['version']} - " in changelog
 
 
 def test_exit_status_reaches_the_shell(fake_llm, tmp_path):

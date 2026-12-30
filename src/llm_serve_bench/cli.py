@@ -198,7 +198,8 @@ def compare(args: argparse.Namespace) -> int:
             from llm_serve_bench.charts import save_charts
         except ImportError as exc:
             print(
-                f"--charts needs matplotlib ({exc}), install it with: uv sync --extra charts",
+                f"--charts needs matplotlib ({exc}). In a clone, run: uv sync --extra charts. "
+                "Otherwise, install llm-serve-bench[charts] as shown in the README",
                 file=sys.stderr,
             )
             return 2
@@ -221,6 +222,9 @@ def compare(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="llm-serve-bench")
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {version('llm-serve-bench')}"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
     common = argparse.ArgumentParser(add_help=False)
