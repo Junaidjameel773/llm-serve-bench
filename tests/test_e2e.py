@@ -1,0 +1,74 @@
+"""The whole workflow through the installed command: sweep, save, compare, charts."""
+
+import os
+import subprocess
+import sysconfig
+from pathlib import Path
+
+import pytest
+
+from llm_serve_bench.results import load_results
+
+COMMAND = Path(sysconfig.get_path("scripts")) / "llm-serve-bench"
+
+SWEEP = """
+prompt_tokens = [16]
+output_tokens = [4]
+concurrency = [1, 2]
+requests = 10
+"""
+
+
+def run_command(*args):
+    # Settings of the developer's shell must not change the result.
+    env = {name: value for name, value in os.environ.items() if not name.startswith("LSB_")}
+    result = subprocess.run(
+        [COMMAND, *args], env=env, capture_output=True, text=True, encoding="utf-8", timeout=30
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+def test_sweep_compare_and_charts(fake_llm, tmp_path):
+    pytest.importorskip("matplotlib")
+    (tmp_path / "sweep.toml").write_text(SWEEP)
+
+    def sweep(label):
+        path = tmp_path / "results" / f"{label}.json"
+        server = ["--base-url", fake_llm.url, "--model", "fake"]
+        files = ["--sweep", tmp_path / "sweep.toml", "--output", path]
+        return path, run_command("run", *server, *files, "--label", label)
+
+    good, _ = sweep("good")
+    # Two failures among the 10 requests at concurrency 1, then one among the 10 at concurrency 2.
+    fake_llm.failures = ["http-500", None, "truncated", *[None] * 7, "stream-error"]
+    flaky, output = sweep("flaky")
+    assert "Failed         2 (20.0%)" in output
+    assert "Failed         1 (10.0%)" in output
+
+    charts = tmp_path / "charts"
+    header, _, *rows = [
+        [cell.strip() for cell in line.strip("|").split("|")]
+        for line in run_command("compare", good, flaky, "--charts", charts).splitlines()
+    ]
+    table = [dict(zip(header, row, strict=True)) for row in rows]
+    assert [(row["Concurrency"], row["Run"], row["Error rate"]) for row in table] == [
+        ("1", "good", "0.0%"),
+        ("1", "flaky", "20.0%"),
+        ("2", "good", "0.0%"),
+        ("2", "flaky", "10.0%"),
+    ]
+    assert sorted(path.name for path in charts.iterdir()) == ["throughput.png", "ttft-p95.png"]
+
+    # Every request waits for the server's delay, so a lower TTFT would be a measuring error.
+    ttfts = [
+        r.ttft_s
+        for path in (good, flaky)
+        for run in load_results(path).runs
+        for r in run.result.successes
+    ]
+    assert len(ttfts) == 40 - 3
+    assert min(ttfts) >= fake_llm.first_delay_s
+    assert all(
+        float(row["TTFT p50 (ms)"].split()[0]) >= fake_llm.first_delay_s * 1000 for row in table
+    )
