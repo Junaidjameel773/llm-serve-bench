@@ -88,6 +88,8 @@ fc89e330deb3fd8fa560f1c0f35a1e2b8da96d59e13445559ed190307a6f5649  qwen2.5-1.5b-i
 
 ## Reproducing it
 
+These steps were checked from a clean clone on the same machine on 30 December 2026.
+
 From the root of this repository, install the
 [llama.cpp release](https://github.com/ggml-org/llama.cpp/releases/tag/b13797). Its two archives, the program and the CUDA
 libraries, must be unpacked into the same directory:
