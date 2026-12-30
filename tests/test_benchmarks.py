@@ -25,6 +25,23 @@ def test_table_matches_the_raw_results(directory):
     assert all(run.keys() == runs[0].keys() for run in runs)
 
 
+def test_readme_results_match_the_raw_results():
+    readme = (BENCHMARKS.parent.parent / "README.md").read_text(encoding="utf-8")
+    section = readme.partition("\n## Results\n")[2].partition("\n## ")[0]
+    published = [line for line in section.splitlines() if line.startswith("|")][2:]
+
+    expected = []
+    for server in ("vLLM", "llama.cpp", "Ollama"):
+        paths = [BENCHMARKS / "servers" / f"{server.lower()}-run{i}.json" for i in (1, 2)]
+        _, rounds = load_runs(paths)
+        for concurrency in (1, 4, 8):
+            summaries = [runs[128, 128, concurrency] for runs in rounds]
+            speed = " / ".join(f"{s.output_tokens_per_s:.1f}" for s in summaries)
+            ttft = " / ".join(f"{s.ttft_s.p95 * 1000:.1f}" for s in summaries)
+            expected.append(f"| {server} | {concurrency} | {speed} | {ttft} |")
+    assert published == expected
+
+
 @pytest.mark.parametrize("directory", DIRECTORIES, ids=lambda path: path.name)
 def test_runs_followed_the_published_sweep(directory):
     sweep = load_sweep(directory / "sweep.toml", defaults=Sweep([], [], [], requests=0))
