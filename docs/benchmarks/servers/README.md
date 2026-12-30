@@ -46,7 +46,11 @@ p95 TTFT, in ms (lower is better):
 - With one request at a time, Ollama and llama.cpp server generate at about the same speed. Ollama runs its own build of
   llama.cpp's server internally.
 - With several requests in flight, some Ollama streams paused for up to 0.85 seconds. At prompt length 512 and
-  concurrency 4 it was slow in both rounds, even slower than with 8 requests. The causes were not investigated.
+  concurrency 4 it was slow in both rounds, even slower than with 8 requests. The causes were not investigated here.
+  [ollama/ollama#20398](https://github.com/ollama/ollama/issues/20398) reports a likely one: without a unified KV cache,
+  the llama-server inside Ollama decodes much more slowly when the active requests sit in non-adjacent slots, which
+  happens when requests of different lengths overlap, as Ollama's did here. The workaround reported there,
+  `LLAMA_ARG_KV_UNIFIED=1`, was not tested in these runs.
 
 ## Output lengths
 
