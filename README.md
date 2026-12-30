@@ -23,10 +23,33 @@ prompt and output lengths, sweep a grid of these settings, and compare saved run
 and charts. Planned work is tracked in the [issues](https://github.com/Junaidjameel773/llm-serve-bench/issues). Development and CI need no GPU: tests
 run against a fake streaming server.
 
-Published results come from an RTX 3060 Ti (8 GB) running Qwen2.5 models:
+## Results
 
-- [Qwen2.5-1.5B at 4-bit, 8-bit and fp16](docs/benchmarks/quantization/README.md) with llama.cpp server
-- [vLLM, llama.cpp server and Ollama](docs/benchmarks/servers/README.md) with Qwen2.5-0.5B in fp16
+Qwen2.5-0.5B-Instruct in fp16 on one RTX 3060 Ti (8 GB), with prompts of about 128 tokens and up to 128 output tokens.
+Each cell shows two rounds:
+
+| Server | Concurrency | Output speed (tokens/s) | p95 TTFT (ms) |
+| --- | ---: | ---: | ---: |
+| vLLM | 1 | 305.6 / 305.4 | 11.7 / 11.8 |
+| vLLM | 4 | 1067.2 / 1064.8 | 28.6 / 28.6 |
+| vLLM | 8 | 1960.4 / 1952.6 | 48.9 / 49.3 |
+| llama.cpp | 1 | 255.4 / 255.0 | 13.3 / 13.3 |
+| llama.cpp | 4 | 920.7 / 917.1 | 46.5 / 40.8 |
+| llama.cpp | 8 | 1433.3 / 1430.0 | 73.7 / 69.4 |
+| Ollama | 1 | 257.7 / 254.3 | 13.4 / 14.8 |
+| Ollama | 4 | 822.4 / 723.1 | 34.7 / 36.6 |
+| Ollama | 8 | 907.4 / 957.7 | 59.3 / 78.8 |
+
+Ollama ignored the request for a fixed output length and gave shorter answers, so its numbers cannot be compared
+directly with the other two.
+
+![Output speed against concurrency for vLLM, llama.cpp server and Ollama](docs/benchmarks/servers/throughput.png)
+
+- [Server benchmark](docs/benchmarks/servers/README.md): hardware, versions, settings, how to reproduce it, and the
+  [raw data](docs/benchmarks/servers)
+- [Quantization benchmark](docs/benchmarks/quantization/README.md): Qwen2.5-1.5B at 4-bit, 8-bit and fp16 with
+  llama.cpp server
+- [Methodology](docs/methodology.md): what the numbers mean, and their limits
 
 ## Features
 
@@ -228,21 +251,8 @@ length. A run without a successful request has no TTFT, so its point is left out
 
 ### Metrics
 
-How the numbers are defined:
-
-- **TTFT**: time from sending the request to the first chunk with content. Empty role chunks are ignored.
-- **Decode speed**: output tokens after the first, divided by the time between the first and last content chunk.
-- **Output tokens**: taken from the server's `usage` data, or the number of content chunks if it sends none.
-- **Inter-token latency**: per request, the time between the first and last content chunk divided by output tokens
-  minus one. Chunks that hold several tokens therefore do not distort it.
-- **Request rate and output speed**: successful requests, and their output tokens, divided by the wall-clock
-  duration of the whole run.
-- **Cost per 1M output tokens**: GPU price per hour, divided by the output tokens the measured output speed
-  gives in one hour, times one million. It assumes the GPU is busy at that speed the whole time, so real costs
-  are higher when it is idle. Only output tokens are counted, not prompt tokens. It is left out when no price
-  is set or no output was measured.
-- **p50, p95, p99**: percentiles over successful requests, interpolated between the closest values. With few
-  requests, p95 and p99 are close to the slowest one.
+[docs/methodology.md](docs/methodology.md) defines every metric, and explains how load is generated and what the
+numbers cannot tell you.
 
 ## Development
 
