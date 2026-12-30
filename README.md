@@ -64,6 +64,7 @@ directly with the other two.
 | Cost estimate | Cost per 1M output tokens from the GPU hourly price | Available |
 | Run comparison | Markdown table across runs, e.g. 4-bit vs 8-bit vs fp16 | Available |
 | Charts | Throughput and TTFT against concurrency, one line per run | Available |
+| Installable command | `uv tool install` from GitHub, and wheels attached to releases | Available |
 
 ## Architecture
 
@@ -82,7 +83,19 @@ flowchart LR
 
 ## Quick start
 
-Requires [uv](https://docs.astral.sh/uv/) and a running OpenAI-compatible server.
+Requires [uv](https://docs.astral.sh/uv/) and a running OpenAI-compatible server. Install the command from GitHub:
+
+```bash
+uv tool install "llm-serve-bench[charts] @ git+https://github.com/Junaidjameel773/llm-serve-bench"
+llm-serve-bench --version
+```
+
+`[charts]` adds matplotlib for `compare --charts` and can be left out. Add `@v0.3.0` to the end of the URL to install
+that release. Wheels are attached to the
+[releases](https://github.com/Junaidjameel773/llm-serve-bench/releases), and [`CHANGELOG.md`](CHANGELOG.md) lists the changes.
+
+The examples below use `uv run llm-serve-bench` from a clone of the repository. With the installed command, leave out
+`uv run`.
 
 ```bash
 git clone https://github.com/Junaidjameel773/llm-serve-bench.git
@@ -142,6 +155,7 @@ Settings come from environment variables. To use a file, run `cp .env.example .e
 | `llm-serve-bench run` | Run a load test at a fixed concurrency and print latency, throughput and error rate | Available |
 | `llm-serve-bench run --sweep` | Run a grid of settings from a file | Available |
 | `llm-serve-bench compare` | Compare saved runs in a Markdown table and, with `--charts`, in PNG charts | Available |
+| `llm-serve-bench --version` | Print the installed version | Available |
 
 `probe` options, in addition to those listed under Configuration:
 

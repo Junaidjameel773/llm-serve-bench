@@ -221,6 +221,9 @@ def compare(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="llm-serve-bench")
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {version('llm-serve-bench')}"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
     common = argparse.ArgumentParser(add_help=False)

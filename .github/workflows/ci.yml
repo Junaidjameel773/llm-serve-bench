@@ -25,3 +25,16 @@ jobs:
       - run: uv run pytest
       # Only checks the file. Runners have no GPU to start the server on.
       - run: docker compose config --quiet
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv build
+      # Installs the wheel in its own environment, without the source tree or development tools.
+      - run: uv tool install dist/*.whl
+      - run: llm-serve-bench --help
+        working-directory: /
+      - run: llm-serve-bench --version
+        working-directory: /
