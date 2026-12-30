@@ -19,14 +19,23 @@ requests = 10
 """
 
 
-def run_command(*args):
+def run_command(*args, status=0):
     # Settings of the developer's shell must not change the result.
     env = {name: value for name, value in os.environ.items() if not name.startswith("LSB_")}
     result = subprocess.run(
         [COMMAND, *args], env=env, capture_output=True, text=True, encoding="utf-8", timeout=30
     )
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == status, result.stderr
     return result.stdout
+
+
+def test_exit_status_reaches_the_shell(fake_llm, tmp_path):
+    # Scripts and CI jobs rely on the status, and unit tests only see what main() returns.
+    fake_llm.failures = ["http-500"] * 2
+    server = ["--base-url", fake_llm.url, "--model", "fake"]
+    output = run_command("run", *server, "--requests", "2", status=1)
+    assert "Failed         2 (100.0%)" in output
+    run_command("compare", tmp_path / "missing.json", tmp_path / "missing.json", status=2)
 
 
 def test_sweep_compare_and_charts(fake_llm, tmp_path):
