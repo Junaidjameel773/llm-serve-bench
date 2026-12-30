@@ -198,7 +198,8 @@ def compare(args: argparse.Namespace) -> int:
             from llm_serve_bench.charts import save_charts
         except ImportError as exc:
             print(
-                f"--charts needs matplotlib ({exc}), install it with: uv sync --extra charts",
+                f"--charts needs matplotlib ({exc}). In a clone, run: uv sync --extra charts. "
+                "Otherwise, install llm-serve-bench[charts] as shown in the README",
                 file=sys.stderr,
             )
             return 2

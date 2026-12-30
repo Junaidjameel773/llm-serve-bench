@@ -80,5 +80,7 @@ def test_missing_matplotlib(saved, tmp_path, monkeypatch, capsys):
     monkeypatch.delitem(sys.modules, "llm_serve_bench.charts", raising=False)
     monkeypatch.setitem(sys.modules, "matplotlib.figure", None)
     assert main(["compare", saved, saved, "--charts", str(tmp_path / "charts")]) == 2
-    assert "uv sync --extra charts" in capsys.readouterr().err
+    message = capsys.readouterr().err
+    assert "uv sync --extra charts" in message
+    assert "llm-serve-bench[charts]" in message
     assert not (tmp_path / "charts").exists()
